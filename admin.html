@@ -37,20 +37,46 @@ textarea{min-height:70px;resize:vertical}
 <div id="root"></div>
 <script src="data.js"></script>
 <script>
-/* محرر محلي بدون تسجيل دخول */
+/* قفل محلي: تجزئة SHA-256 للبريد وكلمة السر، بدون تخزين كلمة السر */
+const ADMIN_HASH = "3bf65ddce46b745c895dfdda8dd32a913f84cbc0b6a75bbe0ff88a4edfc9b9e6";
+const MAX_TRIES = 5, LOCK_MIN = 15;
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function sha(t){ const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join(''); }
 let D = JSON.parse(localStorage.getItem('rxz_draft') || 'null') || structuredClone(window.RXZ_DEFAULT);
 let tab = 'general';
+
+function loginView(){
+  $('#root').innerHTML = `<form class="card login" id="lf">
+    <h1><i class="fas fa-shield-halved" style="color:var(--violet)"></i> ADMIN</h1>
+    <label for="em">البريد</label><input id="em" type="email" autocomplete="username" required>
+    <label for="pw">كلمة السر</label><input id="pw" type="password" autocomplete="current-password" required>
+    <button class="btn btn-primary" style="width:100%;margin-top:18px">دخول</button>
+    <div class="err" id="err"></div>
+    <p class="hint" style="text-align:center;margin-top:8px"><a href="index.html">← رجوع للموقع</a></p></form>`;
+  $('#lf').onsubmit = async e => {
+    e.preventDefault();
+    const lock = +localStorage.getItem('rxz_lock') || 0;
+    if (Date.now() < lock) { $('#err').textContent = `محظور مؤقتاً، حاول بعد ${Math.ceil((lock-Date.now())/60000)} دقيقة`; return; }
+    const h = await sha($('#em').value.trim().toLowerCase() + '|' + $('#pw').value);
+    if (h === ADMIN_HASH) { localStorage.removeItem('rxz_tries'); sessionStorage.setItem('rxz_auth', h); panel(); }
+    else {
+      const t = (+localStorage.getItem('rxz_tries') || 0) + 1; localStorage.setItem('rxz_tries', t);
+      if (t >= MAX_TRIES) { localStorage.setItem('rxz_lock', Date.now() + LOCK_MIN*60000); localStorage.removeItem('rxz_tries'); }
+      $('#err').textContent = 'البيانات غلط';
+    }
+  };
+}
 
 const inp = (path, val, ph='') => `<input data-p="${path}" value="${esc(val)}" placeholder="${esc(ph)}">`;
 
 function panel(){
+  if (sessionStorage.getItem('rxz_auth') !== ADMIN_HASH) return loginView();
   const secs = Object.keys(D.sections);
   $('#root').innerHTML = `<div class="wrap">
-    <div style="display:flex;justify-content:space-between;align-items:center"><h1 style="font-size:22px">محرر الموقع</h1>
-    <a class="btn btn-ghost sm" href="index.html">رجوع للموقع</a></div>
-    <p class="editor-notice">هذا محرر محلي، مو لوحة إدارة محمية. التعديلات على جهازك فقط؛ للنشر صدّر data.js وارفعه مكان القديم.</p><div class="tabs">
+    <div style="display:flex;justify-content:space-between;align-items:center"><h1 style="font-family:Orbitron;font-size:22px">لوحة الادمن</h1>
+    <button class="btn btn-ghost sm" onclick="sessionStorage.removeItem('rxz_auth');loginView()"><i class="fas fa-right-from-bracket"></i> خروج</button></div>
+    <p class="editor-notice">التعديلات تُحفظ على جهازك فقط؛ للنشر صدّر data.js وارفعه مكان القديم.</p><div class="tabs">
       <button data-t="general">عام</button><button data-t="social">الحسابات</button><button data-t="install">التحميل</button>
       ${secs.map(k=>`<button data-t="${k}">${esc(D.sections[k].title)}</button>`).join('')}
     </div>
